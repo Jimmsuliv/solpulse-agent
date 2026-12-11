@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: solpulse-agent
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: COINGECKO_API_KEY
+        sync: false
+      - key: COINGECKO_API_TIER
+        value: pro
+      - key: NODE_VERSION
+        value: "20"
