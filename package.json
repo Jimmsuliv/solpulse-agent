@@ -1,0 +1,1 @@
+{"description":"Autonomous Solana network x market watchdog agent. CoinGecko market data + Solana mainnet RPC health, transparent rules, cited briefs, MCP endpoint.","engines":{"node":">=18"},"license":"MIT","name":"solpulse-agent","private":true,"scripts":{"smoke":"node scripts/smoke.js","start":"node --env-file-if-exists=.env server.js"},"type":"module","version":"0.1.0"}
