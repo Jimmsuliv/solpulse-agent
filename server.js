@@ -91,12 +91,12 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/run') {
       return json(res, 200, await runCycle());
     }
-    if (req.method === 'POST' && url.pathname === '/mcp') {
+    if (req.method === 'POST' && (url.pathname === '/mcp' || url.pathname === '/api/mcp')) {
       let raw = '';
       for await (const chunk of req) raw += chunk;
       return json(res, 200, await mcp(JSON.parse(raw || '{}')));
     }
-    if (req.method === 'GET' && url.pathname === '/healthz') return json(res, 200, { ok: true });
+    if (req.method === 'GET' && (url.pathname === '/healthz' || url.pathname === '/api/healthz')) return json(res, 200, { ok: true });
     return json(res, 404, { error: 'not found' });
   } catch (err) {
     console.error(err);
