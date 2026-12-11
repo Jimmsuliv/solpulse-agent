@@ -68,6 +68,29 @@ npm run smoke
 | `AGENT_INTERVAL_MS` | `60000` | Autonomous cycle interval |
 | `TH_*` | see `.env.example` | Rule thresholds |
 
+## Deploy (Vercel, free tier)
+
+The same codebase also runs as Vercel serverless functions (`api/*.js`,
+`vercel.json`); the dashboard is served statically from `public/`.
+
+1. [vercel.com](https://vercel.com) → sign up with GitHub → **Add New →
+   Project** → import `Jimmsuliv/solpulse-agent`.
+2. Framework preset: **Other**. No build command, no output directory —
+   defaults are correct (zero dependencies).
+3. **Environment Variables**: add `COINGECKO_API_KEY` (your key) and
+   `COINGECKO_API_TIER` = `pro`.
+4. **Deploy**. Dashboard at `/`, API under `/api/*`, MCP at `POST /mcp`,
+   health at `/healthz`.
+
+Honest serverless caveat: there is no background timer or persistent
+disk, so freshness is request-driven — a request that finds the latest
+cycle missing or older than 60s runs a fresh cycle before answering.
+History is best-effort in-memory per instance and resets on cold start;
+the chart fills in as cycles run. Data is never fabricated either way,
+and stale-flagging works the same as locally. For the always-on loop
+with persistent JSONL history, run `npm start` on any Node host
+(a `render.yaml` blueprint is included too).
+
 ## How Coingecko API is used
 
 CoinGecko is the market-data core of every cycle — the verdict cannot be
@@ -132,6 +155,8 @@ curl -X POST http://localhost:4173/mcp -H 'content-type: application/json' \
 
 ```
 server.js          HTTP server, agent loop, REST + MCP, static dashboard
+api/*.js           Vercel serverless functions wrapping the same core
+vercel.json        /mcp + /healthz rewrites, function duration
 src/agent.js       cycle: fetch -> rules -> cited brief -> history (JSONL)
 src/coingecko.js   tier-aware CoinGecko client, cache, stale-on-429
 src/solana.js      read-only Solana JSON-RPC client
