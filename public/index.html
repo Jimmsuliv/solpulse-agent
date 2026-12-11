@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SolPulse Agent — Solana network × market watchdog</title>
+<style>
+  :root{--bg:#0b0e14;--card:#131826;--line:#232a3d;--text:#e8ecf4;--muted:#93a0b8;
+        --green:#2fbf71;--amber:#f5a623;--red:#ef4756;--accent:#7c6cff}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);
+    font:15px/1.55 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:24px 18px 48px}
+  header{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+  h1{font-size:26px;margin:0} h1 .pulse{color:var(--accent)}
+  .sub{color:var(--muted);margin:4px 0 0;max-width:640px}
+  .pill{font-weight:700;padding:8px 18px;border-radius:999px;border:1px solid var(--line)}
+  .pill.NORMAL{color:var(--green)} .pill.WATCH{color:var(--amber)} .pill.ALERT{color:var(--red)}
+  button{background:var(--accent);color:#fff;border:0;border-radius:8px;
+    padding:10px 16px;font-weight:600;cursor:pointer}
+  button:disabled{opacity:.55;cursor:wait}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:20px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .card .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+  .card .value{font-size:28px;font-weight:700;margin:4px 0}
+  .card .note{color:var(--muted);font-size:13px}
+  .up{color:var(--green)} .down{color:var(--red)}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:18px;margin:14px 0}
+  section h2{margin:0 0 10px;font-size:17px}
+  #brief{white-space:pre-wrap;margin:0}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:600}
+  .src{color:var(--muted);font-size:13px;word-break:break-all}
+  .src b{color:var(--text)}
+  footer{color:var(--muted);font-size:13px;margin-top:22px}
+  footer a{color:var(--accent)}
+  canvas{width:100%;height:180px;display:block}
+  .rule{padding:6px 0;border-bottom:1px solid var(--line)}
+  .rule:last-child{border-bottom:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Sol<span class="pulse">Pulse</span> Agent</h1>
+      <p class="sub">Autonomous Solana network × market watchdog. Every cycle it checks
+      mainnet health and CoinGecko market data, applies transparent rules, and writes a
+      brief where every number cites its source.</p>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center">
+      <span id="status" class="pill">…</span>
+      <button id="run">Run cycle now</button>
+    </div>
+  </header>
+  <p class="sub" id="meta"></p>
+
+  <div class="grid" id="cards"></div>
+
+  <section>
+    <h2>Agent brief</h2>
+    <p id="brief">Loading…</p>
+    <div id="rules"></div>
+  </section>
+
+  <section>
+    <h2>History — TPS (violet) × SOL price (green)</h2>
+    <canvas id="chart" width="1000" height="180"></canvas>
+    <p class="src" id="chartNote"></p>
+  </section>
+
+  <section>
+    <h2>Biggest Solana-ecosystem movers (24h)</h2>
+    <table><thead><tr><th>Coin</th><th>Price</th><th>24h</th><th>Market cap</th><th>Volume 24h</th></tr></thead>
+    <tbody id="movers"></tbody></table>
+  </section>
+
+  <section>
+    <h2>Sources (traceability)</h2>
+    <div id="sources"></div>
+  </section>
+
+  <footer>
+    Market data provided by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a>.
+    Network data: Solana mainnet JSON-RPC (read-only). Built for the Superteam × CoinGecko
+    “Long Tail” hackathon, AI Agents track. Other agents can call this watchdog via
+    <code>POST /mcp</code> (<code>get_pulse</code>, <code>get_brief</code>, <code>get_history</code>).
+  </footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const num = (v) => v == null ? 'n/a' : Number(v).toLocaleString('en-US');
+const usd = (v) => v == null ? 'n/a' : '$' + Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
+const pct = (v) => v == null ? 'n/a' : (v>=0?'+':'') + v.toFixed(2) + '%';
+const cls = (v) => v == null ? '' : v >= 0 ? 'up' : 'down';
+
+function card(label, value, note, klass='') {
+  return `<div class="card"><div class="label">${label}</div>
+    <div class="value ${klass}">${value}</div><div class="note">${note}</div></div>`;
+}
+
+function drawChart(rows) {
+  const c = $('chart'), ctx = c.getContext('2d');
+  ctx.clearRect(0,0,c.width,c.height);
+  if (rows.length < 2) { $('chartNote').textContent = 'History builds up as the agent cycles (default every 60s).'; return; }
+  $('chartNote').textContent = rows.length + ' cycles recorded.';
+  const line = (key, color) => {
+    const vals = rows.map(r => r[key]).filter(v => v != null);
+    const min = Math.min(...vals), max = Math.max(...vals), span = (max-min) || 1;
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+    rows.forEach((r,i) => {
+      if (r[key] == null) return;
+      const x = i/(rows.length-1)*(c.width-20)+10;
+      const y = c.height-15-((r[key]-min)/span)*(c.height-30);
+      i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+  };
+  line('tps', '#7c6cff'); line('solUsd', '#2fbf71');
+}
+
+async function load() {
+  const [s, hist] = await Promise.all([
+    fetch('/api/status').then(r => r.json()),
+    fetch('/api/history?limit=100').then(r => r.json()),
+  ]);
+  const n = s.network, m = s.market;
+  $('status').textContent = s.status;
+  $('status').className = 'pill ' + s.status;
+  $('meta').textContent = 'Cycle ' + s.cycle + ' · ' + new Date(s.at).toLocaleString()
+    + ' · CoinGecko tier: ' + m.tier;
+  $('cards').innerHTML = [
+    card('Non-vote TPS', num(n.tpsLatest), 'avg of 10 samples: ' + num(n.tpsAvg10) + ' [RPC-2]'),
+    card('Delinquent stake', n.validators.delinquentStakePct + '%',
+      n.validators.delinquent + ' of ' + (n.validators.current + n.validators.delinquent) + ' validators [RPC-3]'),
+    card('Epoch', n.epoch, n.epochProgressPct + '% through · slot ' + num(n.absoluteSlot) + ' [RPC-1]'),
+    card('SOL price', usd(m.sol.priceUsd),
+      pct(m.sol.change24hPct) + ' 24h · Rp' + num(Math.round(m.sol.priceIdr||0)) + ' [CG-1]', cls(m.sol.change24hPct)),
+    card('Stablecoin peg', (m.peg.usdc?.deviationBps ?? 'n/a') + ' / ' + (m.peg.usdt?.deviationBps ?? 'n/a') + ' bps',
+      'USDC / USDT deviation from $1 [CG-1]'),
+    card('Ecosystem breadth', m.ecosystem.breadthPct + '%',
+      m.ecosystem.advancers + '/' + m.ecosystem.tracked + ' coins up 24h · median ' + pct(m.ecosystem.medianChange24hPct) + ' [CG-2]'),
+  ].join('');
+  $('brief').textContent = s.brief;
+  $('rules').innerHTML = s.rules.length
+    ? '<h2 style="margin-top:16px">Triggered rules</h2>' + s.rules.map(r =>
+        `<div class="rule"><b>${r.level}</b> ${r.name} — observed ${r.observed}, threshold ${r.threshold} [${r.source}]</div>`).join('')
+    : '';
+  $('movers').innerHTML = m.ecosystem.movers.map(c =>
+    `<tr><td><b>${c.symbol}</b> ${c.name}</td><td>${usd(c.priceUsd)}</td>
+     <td class="${cls(c.change24hPct)}">${pct(c.change24hPct)}</td>
+     <td>${c.marketCapUsd ? '$'+(c.marketCapUsd/1e9).toFixed(2)+'B' : 'n/a'}</td>
+     <td>${c.volume24hUsd ? '$'+(c.volume24hUsd/1e6).toFixed(1)+'M' : 'n/a'}</td></tr>`).join('');
+  $('sources').innerHTML = s.sources.map(x =>
+    `<p class="src"><b>[${x.id}]</b> ${x.label}<br>${x.endpoint}<br>fetched ${x.fetchedAt}${x.stale ? ' · STALE (cache)' : ''}</p>`).join('');
+  drawChart(hist);
+}
+
+$('run').addEventListener('click', async () => {
+  $('run').disabled = true; $('run').textContent = 'Running…';
+  try { await fetch('/api/run', {method:'POST'}); await load(); }
+  finally { $('run').disabled = false; $('run').textContent = 'Run cycle now'; }
+});
+
+load().catch(e => { $('brief').textContent = 'Failed to load: ' + e.message; });
+setInterval(() => load().catch(()=>{}), 30_000);
+</script>
+</body>
+</html>
