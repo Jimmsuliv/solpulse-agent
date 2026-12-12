@@ -147,9 +147,13 @@ curl -X POST http://localhost:4173/mcp -H 'content-type: application/json' \
 
 ## Screenshots
 
-<!-- TODO before submission: add 2-4 screenshots/GIFs of the dashboard
-     (status header + metric cards, brief + triggered rules, history
-     chart, movers + sources) under docs/ and reference them here. -->
+![Status header and metric cards](docs/screenshot-1.png)
+
+![Cited agent brief and traceability sources](docs/screenshot-2.png)
+
+![History chart — TPS × SOL price](docs/screenshot-3.png)
+
+![Biggest Solana-ecosystem movers](docs/screenshot-4.png)
 
 ## Architecture
 
